@@ -135,6 +135,53 @@ point-in-time version of the source. Temporary input copies are removed when the
 run completes or fails and are not included in the published result. Sufficient
 local temporary disk space is required for the copied recording.
 
+## Interpreting a comparison
+
+Run `soundmap-offline demo --output first-sweep` after installing the source
+package, or pass `--frequencies` when mapping a recording. Open the new
+directory’s **index.html**. The comparison embeds a PNG per map using the
+actual sampled array. It makes no network requests. Keep each `band-NN/`
+directory beside the page so its links can open the interactive Bokeh report,
+measurements and raw array. The comparison omits original file paths. The
+measurement JSON for your own recordings contains those local paths, so review
+it before sharing.
+
+- **Which frequencies were measured?** Expand the FFT bins. A pair of nominal
+  bands can use exactly the same data. For example, a 16384 Hz sample rate and
+  256-point FFT give centers 64 Hz apart. Nominal 4096 and 4100 Hz bands both
+  include bins 58 through 71. The comparison and `sweep.json` list overlapping
+  selections, including nonadjacent pairs. Each `bin_overlap` item uses one-based
+  band numbers in request order, a shared bin count and an `identical` flag.
+  Even disjoint bins come from one recording.
+- **Where does a ring sit?** It marks the strongest sampled point. Acoular
+  [rectangular grids](https://acoular.org/acoular/auto_examples/introductory_examples/example_grids.html)
+  can adjust the actual spacing to include the endpoints. A 1 m span requested
+  at 0.3 m gives four centers at 0, ⅓, ⅔ and 1 m in Acoular 25.3. The
+  [Bokeh image](https://docs.bokeh.org/en/3.5.2/docs/reference/models/glyphs/image.html)
+  uses the exported coordinates on each axis. `grid_spacing_xy_m` records both
+  realized steps. A singleton axis records `null` and uses one nominal cell for
+  display. `increment_m` remains the request.
+- **Is the maximum resolved?** A connected plateau returns one representative
+  and its `plateau_cells` count. If `touches_scan_edge` is true, widen the
+  grid and repeat before interpreting that location. Rings are not calibrated
+  positions, and equal colors across maps need not indicate equal sound levels.
+
+By default `--peaks 3` requests **up to** three positive local maxima. As in
+[regional maxima](https://scikit-image.org/docs/stable/api/skimage.morphology.html#skimage.morphology.local_maxima),
+a whole equal-valued region must exceed its neighbors, including diagonal
+neighbors. We retain the first cell in x-major array order, including when a
+flat map ties everywhere. Candidates are ranked by decreasing power, then
+array order, and suppressed within `--peak-separation` metres of each earlier
+selection. The algorithm uses the existing SciPy installation. It does not
+change the beamforming array.
+
+For the previous separated-point ranking, use `--peak-mode points` or
+`peak_mode='points'` in `save_map` and `save_maps`. For example, in the
+[archived 4 kHz array](presentation/band-4000.npz), the previous second
+marker at (−0.30, 0.10) m has three higher neighbors. The corrected ranking
+omits it. Both modes retain the (−0.25, −0.10) m strongest point. The
+archived figures and JSON continue to describe their original producer.
+
 ## Synthetic report preview
 
 [The secondary README preview](synthetic-report-preview.svg) is the actual SVG
@@ -152,7 +199,7 @@ Use `--frequencies 3072 5120` instead of `--frequency 3072` to analyze up to 32
 distinct third-octave bands together. The installed `soundmap-offline` and source
 CLI accept the same option. Input snapshots, validation, CSM and beamforming
 graph are shared; the existing one-band command and output layout stay available.
-A sweep publishes a new directory containing `sweep.json` and `band-01/`,
+A sweep publishes a new directory containing `index.html`, `sweep.json` and `band-01/`,
 `band-02/`, etc., each with the usual measurements, NPZ and offline HTML report.
 Every band succeeds before the containing directory is published. A later-band
 compute or render failure leaves no published partial sweep and permits retry.
