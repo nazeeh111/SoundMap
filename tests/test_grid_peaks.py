@@ -82,3 +82,12 @@ class GridPeakTests(unittest.TestCase):
                 self.assertAlmostEqual(actual['level_relative_to_map_peak_db'], old['level_relative_to_map_peak_db'])
             if hz == 4000:
                 self.assertNotIn(points[1]['position_m'], [p['position_m'] for p in local])
+
+    def test_count_disconnected_ties_before_suppression_in_both_modes(self):
+        for mode in ('local', 'points'):
+            for row, count, regions in [([3, 1, 3], 2, 2), ([3, 3, 1, 3], 3, 2), ([3, 3, 3], 3, 1)]:
+                power = np.array([row], dtype=float)
+                peak, = select_peaks(power, grid(power), 1, 100., mode)
+                self.assertEqual(peak['strongest_regions'], regions)
+                self.assertEqual(peak['strongest_cells'], count)
+                self.assertTrue(peak['position_is_representative'])

@@ -43,7 +43,7 @@
   <p>{{ nx }} × {{ ny }} grid in the microphone geometry frame.
      {% if dx and dy %}Spacing in x and y is {{ '%.6g'|format(dx) }} and {{ '%.6g'|format(dy) }} m.
      {% else %}A single sample along an axis gives no spacing estimate on that axis.{% endif %}</p>
-  <p class="note">The ring marks the strongest sampled point. Each map runs from −20 dB (dark) to its own peak at 0 dB (light).
+  <p class="note">The ring marks one strongest sampled point. Each map runs from −20 dB (dark) to its own peak at 0 dB (light).
     Compare locations only. A maximum can be a reflection or sidelobe.</p>
   {% if summary.bin_overlap %}
   <div class="notice">
@@ -74,10 +74,11 @@
           <span>y ↑ {{ '%.6g'|format(y[0]) }} to {{ '%.6g'|format(y[-1]) }} m</span>
         </figcaption>
       </figure>
-      <p><strong>Maximum (x, y)</strong> &nbsp;({{ '%.6g'|format(peak.position_m[0]) }}, {{ '%.6g'|format(peak.position_m[1]) }}) m</p>
+      <p><strong>{{ "Representative maximum" if peak.position_is_representative else "Maximum" }} (x, y)</strong> &nbsp;({{ '%.6g'|format(peak.position_m[0]) }}, {{ '%.6g'|format(peak.position_m[1]) }}) m</p>
       {% if m.expected_position_m %}<p>Generated at ({{ '%g'|format(m.expected_position_m[0]) }}, {{ '%g'|format(m.expected_position_m[1]) }}) m</p>{% endif %}
       {% if peak.touches_scan_edge %}<p>Maximum touches the grid edge. Try a wider scan.</p>{% endif %}
-      {% if peak.plateau_cells|default(1) > 1 %}<p>{{ peak.plateau_cells }} connected cells share this maximum. The ring marks the first.</p>{% endif %}
+      {% if peak.strongest_regions > 1 %}<p>{{ peak.strongest_regions }} disconnected regions tie for maximum power across {{ peak.strongest_cells }} cells. The ring marks one representative.</p>
+      {% elif peak.strongest_cells > 1 %}<p>{{ peak.strongest_cells }} connected cells share this maximum. The ring marks the first.</p>{% endif %}
       <details>
         <summary>{{ m.fft_bin_indices|length }} FFT bins at {{ '%g'|format(m.frequency_hz) }} Hz</summary>
         <p>Bin centers (Hz) &nbsp; {% for f in m.fft_frequencies_hz %}{{ '%.8g'|format(f) }}{{ ', ' if not loop.last }}{% endfor %}</p>

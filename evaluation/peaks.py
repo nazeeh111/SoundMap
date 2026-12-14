@@ -42,6 +42,15 @@ def select_peaks(power, coordinates, limit, separation, mode):
     positions = coordinates.reshape(3, -1)[:, indices]
     found = []
     maximum = values.max()
+    # Count exact ties on the unsuppressed grid. A straight microphone
+    # array, for example, cannot distinguish a source from its reflection.
+    tied = values == maximum
+    if mode == 'local':
+        regions = int(tied.sum())
+        cells = int(sizes[tied].sum())
+    else:
+        cells = int(tied.sum())
+        regions = label(power == maximum, structure=np.ones((3, 3)))[1] if cells > 1 else 1
     while len(found) < limit:
         i = int(values.argmax())
         value = values[i]
@@ -50,6 +59,9 @@ def select_peaks(power, coordinates, limit, separation, mode):
         xyz = positions[:, i]
         entry = dict(position_m=xyz.tolist(), power=float(value),
                      level_relative_to_map_peak_db=float(10 * (np.log10(value) - np.log10(maximum))))
+        if value == maximum:
+            entry.update(strongest_regions=regions, strongest_cells=cells,
+                         position_is_representative=cells > 1)
         if mode == 'local':
             entry.update(plateau_cells=int(sizes[i]), touches_scan_edge=bool(edges[i]))
         found.append(entry)

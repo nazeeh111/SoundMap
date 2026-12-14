@@ -478,14 +478,19 @@ def save_map(output, power, coordinates, report, *, peaks=3, separation=0.2, pea
         warnings = [escape(report['demo'])] if 'demo' in report else []
         if found[0].get('touches_scan_edge'):
             warnings.append('The maximum touches the scan edge. Try a wider scan.')
-        if found[0].get('plateau_cells', 1) > 1:
-            warnings.append(f"{found[0]['plateau_cells']} connected cells share this maximum. The first is marked.")
+        regions, cells = found[0]['strongest_regions'], found[0]['strongest_cells']
+        if regions > 1:
+            warnings.append(f"{regions} disconnected regions tie for maximum power across {cells} cells. "
+                            "The listed position represents one of them.")
+        elif cells > 1:
+            warnings.append(f"{cells} connected cells share this maximum. The first is listed.")
+        representative = " (representative)" if cells > 1 else ""
         note = f"<p>{' '.join(warnings)}</p>" if warnings else ""
         context = Div(text=(
             f"<h2>SoundMap</h2><p><strong>Method:</strong> {escape(str(report.get('method', 'Method not supplied')))}<br>"
             f"<strong>Frequency:</strong> {report['frequency_hz']:g} Hz · "
             f"<strong>Supplied plane z:</strong> {report['scan_depth_m']:g} m<br>"
-            f"<strong>Strongest grid point (x, y, z):</strong> "
+            f"<strong>Strongest grid point{representative} (x, y, z):</strong> "
             f"({strongest[0]:g}, {strongest[1]:g}, {strongest[2]:g}) m</p>"
             f"{note}"
             f"<p>Levels are relative to the map peak. Crosses mark separated {label}, "

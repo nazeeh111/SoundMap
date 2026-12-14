@@ -162,7 +162,12 @@ it before sharing.
   realized steps. A singleton axis records `null` and uses one nominal cell for
   display. `increment_m` remains the request.
 - **Is the maximum resolved?** A connected plateau returns one representative
-  and its `plateau_cells` count. If `touches_scan_edge` is true, widen the
+  and its `plateau_cells` count. Each top-ranked entry also gives the number of
+  exactly tied grid cells (`strongest_cells`) and disconnected regions
+  (`strongest_regions`) before marker limits and distance suppression. If
+  `position_is_representative` is true, multiple cells share that power. A
+  straight array can produce mirror-image maxima. A unique numerical maximum
+  alone does not establish a unique physical source. If `touches_scan_edge` is true, widen the
   grid and repeat before interpreting that location. Rings are not calibrated
   positions, and equal colors across maps need not indicate equal sound levels.
 

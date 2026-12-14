@@ -110,3 +110,33 @@ class ComparisonTests(unittest.TestCase):
             main(command)
         self.assertEqual(refused.exception.code, 2)
         self.assertIn('choose a new directory', failure.getvalue())
+
+    def test_straight_array_mirror_ambiguity_with_one_marker(self):
+        import h5py
+
+        root = self.output.parent
+        positions = np.linspace(-.25, .25, 16)
+        geometry = root / 'array.xml'
+        elements = ''.join(f'<pos Name="m{i}" x="{x}" y="0" z="0"/>' for i, x in enumerate(positions))
+        geometry.write_text(f'<MicArray>{elements}</MicArray>')
+        signal = root / 'source.h5'
+        # Opposite signs of the source y coordinate give the same distances.
+        distance = np.sqrt((positions - .3)**2 + .5**2 + 1.5**2)
+        times = np.arange(8192)[:, None] / 16384
+        data = .01 * np.sin(2 * np.pi * 4096 * (times - distance / 343)) / distance
+        with h5py.File(signal, 'w') as stream:
+            stream.create_dataset('time_data', data=data).attrs['sample_freq'] = 16384.
+        powers, xyz, reports = offline.source_maps(
+            signal, geometry, frequencies=[4096.], z=1.5, bounds=(-1., 1., -2., 2.),
+            increment=.0625, block_size=256)
+        grid = powers[0]
+        tied = xyz[:, grid == grid.max()]
+        self.assertEqual(tied.shape, (3, 2))
+        self.assertEqual(tied[1, 0], -tied[1, 1])
+        summary = offline.save_maps(self.output, powers, xyz, reports, peaks=1)
+        peak, = summary['bands'][0]['peaks']
+        self.assertEqual(peak['strongest_regions'], 2)
+        self.assertTrue(peak['position_is_representative'])
+        self.assertFalse(peak['touches_scan_edge'])
+        for name in ('index.html', 'band-01/map.html'):
+            self.assertIn('2 disconnected regions tie', (self.output / name).read_text())
