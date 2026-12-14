@@ -13,6 +13,13 @@ import numpy as np
 from evaluation import offline
 
 
+def matched_error(peaks, positions):
+    if not positions or len(peaks) != len(positions):
+        raise ValueError("Require one measured peak per expected source")
+    return min(max(np.linalg.norm(np.subtract(p, q)) for p, q in zip(order, positions, strict=True))
+               for order in itertools.permutations(peaks))
+
+
 class CleanScTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -22,7 +29,7 @@ class CleanScTests(unittest.TestCase):
     def signal(self,path,positions,amplitudes,seed=273):
         rate=16384.;n=16384;frequencies=np.fft.rfftfreq(n,1/rate)
         data=np.zeros((n,len(self.mics)));rng=np.random.default_rng(seed)
-        for position,amplitude in zip(positions,amplitudes):
+        for position,amplitude in zip(positions,amplitudes,strict=True):
             spectrum=np.fft.rfft(rng.normal(size=n));spectrum[(frequencies<3500)|(frequencies>4700)]=0
             distance=np.linalg.norm(self.mics-np.array(position),axis=1)
             for channel,d in enumerate(distance):
@@ -46,8 +53,14 @@ class CleanScTests(unittest.TestCase):
                 saved=offline.save_map(root/f'map-{index}',power,xyz,report,peaks=2,separation=.2)
                 self.assertIn('Acoular BeamformerCleansc',(root/f'map-{index}'/'map.html').read_text())
                 peaks=[row['position_m'] for row in saved['peaks']]
-                error=min(max(np.linalg.norm(np.array(p)-np.array(q)) for p,q in zip(order,positions)) for order in itertools.permutations(peaks))
-                self.assertLessEqual(error,.05)
+                self.assertEqual(len(peaks), 2)
+                self.assertLessEqual(matched_error(peaks, positions), .05)
+                # A single correct marker must never count as a two-source recovery.
+                limited = offline.save_map(root/f'limited-{index}', power, xyz, report, peaks=1)
+                single = [row['position_m'] for row in limited['peaks']]
+                self.assertEqual(len(single), 1)
+                with self.assertRaisesRegex(ValueError, 'one measured peak'):
+                    matched_error(single, positions)
                 self.assertEqual(report['algorithm'],'clean-sc')
                 self.assertEqual(report['algorithm_parameters']['max_iterations_per_frequency'],32)
                 self.assertGreater(report['estimated_clean_working_bytes'],0)

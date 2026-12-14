@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoundMap · Compare frequency bands</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0 auto; max-width:74rem; padding:0 clamp(16px,4vw,48px) 48px; background:#f4f6f7;
+         color:#182630; font:1rem/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+  header,.links,.range,.label { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 16px }
+  header { padding:12px 0; border-bottom:1px solid #b9c7cf }
+  header strong { font-size:1.3rem; font-weight:600 }
+  h1,h2 { line-height:1.12; font-weight:600; margin:0 }
+  h1 { margin:32px 0 12px; font-size:clamp(1.8rem,4vw,2.9rem); letter-spacing:-.025em }
+  h2 { font-size:1.6rem }
+  p { margin:8px 0; max-width:76ch }
+  .note,.range,small { color:#465962; font-size:.92rem }
+  .notice { margin:16px 0 0; padding:12px 16px; background:#fff6db; color:#583800; border-inline-start:4px solid #ab6812 }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); gap:32px; margin-top:24px }
+  section { min-width:0; padding-top:16px; border-top:2px solid #14566e }
+  figure { margin:16px 0 }
+  .plot { position:relative; aspect-ratio:var(--ratio); width:min(100%,calc(21rem * var(--ratio))); margin:auto }
+  img { width:100%; height:100%; display:block; image-rendering:pixelated }
+  .mark { width:14px; height:14px; position:absolute; transform:translate(-50%,-50%);
+          border-radius:50%; border:2px solid white; outline:2px solid black; box-shadow:inset 0 0 0 1px black }
+  .range { justify-content:center; margin-top:8px }
+  .links { gap:0 20px; justify-content:start; margin-top:8px }
+  a,summary { display:inline-flex; min-height:44px; align-items:center; color:#11536b; text-underline-offset:.2em }
+  summary { display:list-item; padding:10px 0; cursor:pointer }
+  details { overflow-wrap:anywhere }
+  details p { margin:0 0 8px }
+  :focus-visible { outline:3px solid #065778; outline-offset:3px }
+  @media print { section { break-inside:avoid } }
+</style>
+</head>
+<body>
+<header><strong>SoundMap</strong><a href="sweep.json">Sweep data (JSON)</a></header>
+<main>
+  <h1>Compare frequency bands</h1>
+  <p>{{ report.method }} · Supplied plane z = {{ '%g'|format(report.scan_depth_m) }} m</p>
+  {% if report.demo %}<p class="notice">{{ report.demo }}</p>{% endif %}
+  <p>{{ nx }} × {{ ny }} grid in the microphone geometry frame.
+     {% if dx and dy %}Spacing in x and y is {{ '%.6g'|format(dx) }} and {{ '%.6g'|format(dy) }} m.
+     {% else %}A single sample along an axis gives no spacing estimate on that axis.{% endif %}</p>
+  <p class="note">The ring marks one strongest sampled point. Each map runs from −20 dB (dark) to its own peak at 0 dB (light).
+    Compare locations only. A maximum can be a reflection or sidelobe.</p>
+  {% if summary.bin_overlap %}
+  <div class="notice">
+    <strong>Some bands reuse FFT bins.</strong> Their maps share spectral data.
+    {% if summary.bin_overlap|selectattr('identical')|list %}Some selections use identical bins.{% endif %}
+    <details><summary>Inspect shared bins ({{ summary.bin_overlap|length }} pairs)</summary>
+    {% for pair in summary.bin_overlap %}
+      <div>Bands {{ pair.bands[0] }} and {{ pair.bands[1] }} share {{ pair.shared_count }} bins{% if pair.identical %} (identical selection){% endif %}.</div>
+    {% endfor %}</details>
+  </div>
+  {% endif %}
+  <div class="grid" style="--ratio:{{ aspect }}">
+    {% for m in maps %}
+    {% set peak=m.peaks[0] %}
+    <section aria-labelledby="band-{{ m.number }}">
+      <div class="label">
+        <h2 id="band-{{ m.number }}">{{ '%g'|format(m.frequency_hz) }} Hz</h2>
+        <small>Band {{ m.number }} of {{ maps|length }}</small>
+      </div>
+      <figure>
+        <div class="plot">
+          <img alt="Relative power at {{ '%g'|format(m.frequency_hz) }} Hz, x increases right and y increases up. Maximum below."
+            src="data:image/png;base64,{{ m.image }}">
+          <span class="mark" style="left:{{ m.left }}%;top:{{ m.top }}%"></span>
+        </div>
+        <figcaption class="range">
+          <span>x → {{ '%.6g'|format(x[0]) }} to {{ '%.6g'|format(x[-1]) }} m</span>
+          <span>y ↑ {{ '%.6g'|format(y[0]) }} to {{ '%.6g'|format(y[-1]) }} m</span>
+        </figcaption>
+      </figure>
+      <p><strong>{{ "Representative maximum" if peak.position_is_representative else "Maximum" }} (x, y)</strong> &nbsp;({{ '%.6g'|format(peak.position_m[0]) }}, {{ '%.6g'|format(peak.position_m[1]) }}) m</p>
+      {% if m.expected_position_m %}<p>Generated at ({{ '%g'|format(m.expected_position_m[0]) }}, {{ '%g'|format(m.expected_position_m[1]) }}) m</p>{% endif %}
+      {% if peak.touches_scan_edge %}<p>Maximum touches the grid edge. Try a wider scan.</p>{% endif %}
+      {% if peak.strongest_regions > 1 %}<p>{{ peak.strongest_regions }} disconnected regions tie for maximum power across {{ peak.strongest_cells }} cells. The ring marks one representative.</p>
+      {% elif peak.strongest_cells > 1 %}<p>{{ peak.strongest_cells }} connected cells share this maximum. The ring marks the first.</p>{% endif %}
+      <details>
+        <summary>{{ m.fft_bin_indices|length }} FFT bins at {{ '%g'|format(m.frequency_hz) }} Hz</summary>
+        <p>Bin centers (Hz) &nbsp; {% for f in m.fft_frequencies_hz %}{{ '%.8g'|format(f) }}{{ ', ' if not loop.last }}{% endfor %}</p>
+      </details>
+      <div class="links">
+        {% for href, label in [('map.html','Explore map'),('measurements.json','Measurements'),('map.npz','Array (NPZ)')] %}
+          <a href="{{ m.directory }}/{{ href }}" aria-label="{{ label }} for band {{ m.number }}">{{ label }}</a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+</main>
+</body>
+</html>

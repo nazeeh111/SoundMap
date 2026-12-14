@@ -1,12 +1,16 @@
 # SoundMap
 
-**Microphone-array measurements into sound-source maps.**
+**Compare where a microphone array hears each frequency band.**
 
-The application combines Acoular beamforming with a Bokeh dashboard and optional Flask camera overlay. Recorded-data maps use the unmirrored geometry XML frame. The older evaluation kernels use an explicitly x-mirrored frame; both remain separate from camera overlay coordinates.
+[Try a two-tone recording](#first-map-without-devices) · [Map your own WAV or HDF5 file](docs/OFFLINE.md) · [Check a recorded example](docs/presentation/README.md) · [Open the dashboard](#run-the-research-dashboard)
+
+SoundMap turns ordered microphone channels into maps on a supplied plane.
+Open the offline comparison to see where each band peaks, which FFT bins
+overlap and whether the scan edge cuts through a maximum.
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/presentation/recorded-bands-mobile.png">
-  <img src="docs/presentation/recorded-bands.png" alt="Actual wind-tunnel recording: 56 ordered microphones, 54 valid after excluding channels 1 and 7, map nominal 4 and 5 kHz third-octave bands on supplied z−0.68m. The strongest grid points are (-0.25,-0.1)m and(-0.25,0.05)m. Each map uses a separate peak-relative dB reference; no absolute SPL or independent accuracy is established.">
+  <img src="docs/presentation/recorded-bands.png" alt="Wind-tunnel recording with 54 usable microphones on a supplied plane at z = −0.68 m. At 4 and 5 kHz the maximum stays at x = −0.25 m. Its y coordinate changes from −0.10 to +0.05 m. Levels are relative to each map.">
 </picture>
 
 **One recorded input, two band-specific maps.** The public wind-tunnel example uses its matching geometry and channel factors, with channels `1` and `7` excluded. The same `0.3125 s` sample slice yields different map maxima at nominal `4 kHz` and `5 kHz`. Both maps use the unmirrored XML frame and a **supplied** `z = −0.68 m` plane. Colors show `10 log10(power / each map's maximum)`, clipped to −20…0 dB for display. They do not compare absolute levels between bands or establish independently measured source positions.
@@ -15,7 +19,31 @@ The application combines Acoular beamforming with a Bokeh dashboard and optional
 
 Data: Ennes Sarradj (2021), [Microphone array data for basic examples in Acoular](https://doi.org/10.5281/zenodo.5809069), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recording, geometry and channel factors are unchanged; the maps are derived outputs. [Actual interactive report capture](docs/presentation/report-current.png).
 
-The published presentation bundle above records conventional `BeamformerBase` results produced with source commit `452eb6870a5601fa34d90bf81676015c185f5d82`. Its two bands were separate scalar calls. Its "current-main" label describes that producer snapshot; the original maps, reports, source hashes and attribution remain preserved. The optional methods and shared-input sweeps below are available in this source without changing the identity of those historical outputs. See [reproducing the preserved presentation](#reproduce-the-preserved-presentation) before re-rendering its figures.
+The preserved figures come from two conventional runs on [the original producer](https://github.com/nazeeh111/SoundMap/commit/452eb6870a5601fa34d90bf81676015c185f5d82).
+[Recreate the historical figures](#reproduce-the-preserved-presentation) or try the current comparison below.
+
+## First map without devices
+
+Use Python 3.12 in a fresh checkout. The first run may take several minutes
+while Acoular compiles its numerical kernels.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+soundmap-offline demo --output first-sweep
+```
+
+Open **`first-sweep/index.html`** in a browser. A generated 16-channel WAV
+places a 3072 Hz tone at (−0.40, 0.30) m and a 5120 Hz tone at (0.50, −0.30) m.
+Compare the two rings with those inputs and expand each band to read the
+FFT frequencies. Depth is supplied at 1.5 m. This is an ideal software check,
+with no microphone or downloaded data. Choose a fresh directory to run again.
+
+Use [the recorded-data guide](docs/OFFLINE.md#interpreting-a-comparison) to
+read edge and plateau warnings. Earlier versions could mark several points on
+one broad lobe. The current default marks local maxima. Use
+`--peak-mode points` to reproduce the earlier ranking.
 
 ## Try the offline coordinate check
 
@@ -64,13 +92,13 @@ soundmap-offline \
   --increment 0.05 --block-size 128 --output clean-sc-sweep
 ```
 
-A sweep captures the inputs once and shares its spectral computation across bands. It publishes `sweep.json` and complete per-band JSON, NPZ and offline HTML reports together into a new directory. Each report identifies its method, actual FFT bins, settings and supplied scan plane. Existing outputs are refused. The scalar command and output layout remain available. The [complete offline contract](docs/OFFLINE.md#frequency-sweeps-from-the-same-captured-inputs) explains admission limits and failure behavior.
+A sweep captures the inputs once and shares its spectral computation across bands. It publishes `index.html`, `sweep.json` and complete per-band JSON, NPZ and offline HTML reports together into a new directory. Each report identifies its method, actual FFT bins, settings and supplied scan plane. Existing outputs are refused. The scalar command and output layout remain available. The [complete offline contract](docs/OFFLINE.md#frequency-sweeps-from-the-same-captured-inputs) explains admission limits and failure behavior.
 
 CLEAN-SC uses the existing Acoular implementation; its component peaks are not a source-count guarantee. Close sources, reflections or incorrect geometry can remain unresolved. This source does not establish broad method superiority, physical localization accuracy, absolute SPL or recovered depth. The live dashboard's classical path remains its separate time-domain beamformer; the offline method flag applies to recorded-data maps.
 
 ![Computed 4 kHz wind-tunnel source map; supplied z is -0.68 m, levels relative to peak](docs/recorded-airfoil-map.png)
 
-*Newly computed from Ennes Sarradj’s CC BY 4.0 recording; [recipe and attribution](docs/OFFLINE.md). Cyan markers are separated map peaks, which may include sidelobes.*
+*Newly computed from Ennes Sarradj’s CC BY 4.0 recording; [recipe and attribution](docs/OFFLINE.md). The historical markers show separated samples, which can include shoulders and sidelobes.*
 
 The scan-plane depth is supplied; recorded-data execution does not establish
 independent localization accuracy. The older ideal coordinate check above stays

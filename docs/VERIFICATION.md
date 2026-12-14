@@ -126,3 +126,30 @@ A separate injected graph-construction failure checks cleanup only: the real
 recording handle is closed and the original cache policy restored. It is not
 counted as numerical beamforming evidence; the recorded/ideal numerical checks
 execute the production engine.
+
+## Recheck the offline band comparison
+
+Run the offline tests from the repository root after installing the local package
+into a fresh Python 3.12 environment.
+
+```sh
+python -m unittest discover -s tests -p 'test_grid_peaks.py'
+python -m unittest discover -s tests -p 'test_comparison.py'
+soundmap-offline demo --output verify-tones
+```
+
+The two-tone WAV generator assigns its positions before calculating any map.
+The checks require each strongest point to fall within one 0.05 m grid step per
+axis of the supplied point, with z fixed. A separate flood-fill implementation
+checks equal-height plateaus and diagonal neighbors against 100 seeded grids.
+Recorded regression checks read the preserved wind-tunnel arrays directly.
+They provide no new independent position measurements.
+
+The optional [offline Chrome test](../tests/browser_sweep.py) uses an installed
+Chrome and the same demo directory. It checks keyboard navigation, expansion,
+links and horizontal overflow at 320, 768 and 1280 pixels with reduced motion.
+
+```sh
+python -m pip install playwright==1.65.2
+python tests/browser_sweep.py verify-tones/index.html
+```

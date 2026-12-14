@@ -23,6 +23,9 @@ import acoular as ac
 import h5py
 import numpy as np
 
+from .comparison import sampling, shared_bins, write_comparison
+from .peaks import select_peaks
+
 _CACHE_LOCK = RLock()
 _MAX_WORKING_BYTES = 512 * 1024 * 1024
 _MAX_CLEAN_WORK_ITEMS = 200_000_000
@@ -332,7 +335,8 @@ def _source_maps_snapshot(signal, geometry, *, frequencies, z, bounds=(-1.5, 1.5
         'sample_rate_hz': sample_rate, 'samples': sample_count,
         'channels': len(microphones)-len(invalid_channels), 'input_channels':len(microphones),
         'excluded_zero_based_channels':invalid_channels, 'sample_start':start, 'sample_stop':end, 'speed_of_sound_m_s': float(speed), 'fft_block_size': block_size,
-        'increment_m': increment, 'bounds_m': [xmin,xmax,ymin,ymax],
+        'increment_m': increment, 'grid_spacing_xy_m': sampling(coordinates),
+        'bounds_m': [xmin,xmax,ymin,ymax],
         'estimated_spectral_working_bytes': spectral_work_bytes,
         'estimated_beamformer_result_bytes': beamformer_result_bytes,
         'estimated_working_bytes': estimated_working_bytes,
@@ -359,13 +363,19 @@ def _source_maps_snapshot(signal, geometry, *, frequencies, z, bounds=(-1.5, 1.5
     return powers, coordinates, reports
 
 
-def save_maps(output, powers, coordinates, reports, *, peaks=3, separation=0.2):
+def save_maps(output, powers, coordinates, reports, *, peaks=3, separation=0.2, peak_mode='local'):
     """Publish every requested band or none; preserve previous output on any failure."""
     output = Path(output)
     if os.path.lexists(output):
         raise FileExistsError(f'Output already exists; choose a new directory: {output}')
     if not 1 <= len(powers) <= 32 or len(powers) != len(reports):
         raise ValueError('Require one report per map, for 1..32 bands')
+    shared = ('input_sha256', 'geometry_sha256', 'calibration_sha256', 'algorithm',
+              'sample_start', 'sample_stop', 'sample_rate_hz', 'fft_block_size',
+              'scan_depth_m', 'bounds_m', 'increment_m', 'speed_of_sound_m_s',
+              'excluded_zero_based_channels')
+    if any(report.get(k) != reports[0].get(k) for report in reports for k in shared):
+        raise ValueError('A sweep requires common inputs, settings and scan plane')
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.soundmap-sweep-', dir=output.parent) as temporary:
         stage = Path(temporary) / 'result'
@@ -373,12 +383,21 @@ def save_maps(output, powers, coordinates, reports, *, peaks=3, separation=0.2):
         bands = []
         for index, (power, report) in enumerate(zip(powers, reports)):
             directory = f'band-{index + 1:02d}'
-            saved = save_map(stage / directory, power, coordinates, report, peaks=peaks, separation=separation)
+            saved = save_map(stage / directory, power, coordinates, report, peaks=peaks,
+                             separation=separation, peak_mode=peak_mode)
             bands.append(dict(directory=directory, frequency_hz=saved['frequency_hz'],
-                              algorithm=saved.get('algorithm'), method=saved.get('method'), peaks=saved['peaks']))
-        summary = dict(schema_version=1, bands=bands,
+                              algorithm=saved.get('algorithm'), method=saved.get('method'), peaks=saved['peaks'],
+                              fft_bin_indices=saved['frequency_band']['fft_bin_indices'],
+                              fft_frequencies_hz=saved['frequency_band']['fft_frequencies_hz']))
+            if 'demo' in saved:
+                bands[-1]['expected_position_m'] = saved['expected_position_m']
+        summary = dict(schema_version=1, bands=bands, comparison='index.html',
+                       bin_overlap=shared_bins(bands), peak_mode=peak_mode,
                        compute_seconds=reports[0]['compute_seconds'],
                        compute_scope='Shared spectral graph and all requested bands; excludes snapshots and input validation')
+        if 'demo' in reports[0]:
+            summary['demo'] = reports[0]['demo']
+        write_comparison(stage, powers, coordinates, reports, summary)
         (stage / 'sweep.json').write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
         _publish_directory(stage, output)
     return summary
@@ -406,7 +425,7 @@ def _publish_directory(source, destination):
         raise OSError(code, os.strerror(code), str(destination))
 
 
-def save_map(output, power, coordinates, report, *, peaks=3, separation=0.2):
+def save_map(output, power, coordinates, report, *, peaks=3, separation=0.2, peak_mode='local'):
     """Write a fresh result directory without replacing a previous result."""
     output = Path(output)
     if os.path.lexists(output):
@@ -417,19 +436,11 @@ def save_map(output, power, coordinates, report, *, peaks=3, separation=0.2):
         raise ValueError('Map must contain positive finite beamforming power')
     if coordinates.shape != (3, *power.shape) or not np.isfinite(coordinates).all():
         raise ValueError('Map coordinates must be finite and match the power grid')
-    remaining = power.copy()
-    found = []
-    for _ in range(peaks):
-        index = np.unravel_index(np.argmax(remaining), remaining.shape)
-        value = float(remaining[index])
-        if value <= 0:
-            break
-        xyz = coordinates[:, index[0], index[1]]
-        found.append({'position_m': xyz.tolist(), 'power': value,
-                      'level_relative_to_map_peak_db': float(10*np.log10(value/power.max()))})
-        distance = np.linalg.norm(coordinates[:2]-xyz[:2,None,None], axis=0)
-        remaining[distance < separation] = -np.inf
-    report = dict(report, peaks=found, peak_separation_m=separation)
+    found = select_peaks(power, coordinates, peaks, separation, peak_mode)
+    dx, dy = sampling(coordinates)
+    report = dict(report, peaks=found, peak_separation_m=separation, peak_mode=peak_mode,
+                  grid_spacing_xy_m=[dx, dy],
+                  peak_selection_sha256=digest(Path(__file__).with_name('peaks.py')))
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.soundmap-', dir=output.parent) as temporary:
         stage = Path(temporary) / 'result'
@@ -450,23 +461,39 @@ def save_map(output, power, coordinates, report, *, peaks=3, separation=0.2):
         plot.add_layout(Title(text=f"{report['frequency_hz']:g} Hz | supplied z={report['scan_depth_m']:g} m", text_font_size="10pt"), "above")
         plot.select_one(SaveTool).filename = "soundmap-map"
         mapper = LinearColorMapper(palette=Magma256, low=-20, high=0)
-        step = report['increment_m']
-        plot.image(image=[relative.T], x=float(coordinates[0].min())-step/2,
-                   y=float(coordinates[1].min())-step/2,
-                   dw=power.shape[0]*step, dh=power.shape[1]*step, color_mapper=mapper)
+        # RectGrid rounds the number of intervals, then includes both endpoints.
+        # A singleton axis has no measured step. Center one display cell on it.
+        width = dx or report['increment_m']
+        height = dy or report['increment_m']
+        plot.image(image=[relative.T], x=float(coordinates[0].min()) - width / 2,
+                   y=float(coordinates[1].min()) - height / 2,
+                   dw=power.shape[0] * width, dh=power.shape[1] * height, color_mapper=mapper)
         peak_x = [p['position_m'][0] for p in found]
         peak_y = [p['position_m'][1] for p in found]
         plot.scatter(x=peak_x, y=peak_y, marker='cross', size=16, line_color='black', line_width=5)
         plot.scatter(x=peak_x, y=peak_y, marker='cross', size=16, line_color='white', line_width=2)
         plot.add_layout(ColorBar(color_mapper=mapper, title='Relative level (dB)'), 'right')
         strongest = found[0]['position_m']
+        label = 'local maxima' if peak_mode == 'local' else 'strong samples, including possible shoulders'
+        warnings = [escape(report['demo'])] if 'demo' in report else []
+        if found[0].get('touches_scan_edge'):
+            warnings.append('The maximum touches the scan edge. Try a wider scan.')
+        regions, cells = found[0]['strongest_regions'], found[0]['strongest_cells']
+        if regions > 1:
+            warnings.append(f"{regions} disconnected regions tie for maximum power across {cells} cells. "
+                            "The listed position represents one of them.")
+        elif cells > 1:
+            warnings.append(f"{cells} connected cells share this maximum. The first is listed.")
+        representative = " (representative)" if cells > 1 else ""
+        note = f"<p>{' '.join(warnings)}</p>" if warnings else ""
         context = Div(text=(
             f"<h2>SoundMap</h2><p><strong>Method:</strong> {escape(str(report.get('method', 'Method not supplied')))}<br>"
             f"<strong>Frequency:</strong> {report['frequency_hz']:g} Hz · "
             f"<strong>Supplied plane z:</strong> {report['scan_depth_m']:g} m<br>"
-            f"<strong>Strongest grid point (x, y, z):</strong> "
+            f"<strong>Strongest grid point{representative} (x, y, z):</strong> "
             f"({strongest[0]:g}, {strongest[1]:g}, {strongest[2]:g}) m</p>"
-            "<p>Levels are relative to the map peak. Crosses mark separated peaks, "
+            f"{note}"
+            f"<p>Levels are relative to the map peak. Crosses mark separated {label}, "
             "which can include sidelobes or reflections; they are not a source count. "
             "The scan-plane depth is supplied.</p>"), sizing_mode="stretch_width")
         (stage/'map.html').write_text(file_html(column(context, plot, sizing_mode="stretch_width", max_width=700), INLINE, 'SoundMap recorded-data source map'))
